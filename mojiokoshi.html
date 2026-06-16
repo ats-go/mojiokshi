@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>文字起こし</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f0f12;
+      --surface: #1a1a22;
+      --border: #2a2a38;
+      --accent: #6c63ff;
+      --accent-glow: rgba(108, 99, 255, 0.3);
+      --text: #e8e8f0;
+      --muted: #888899;
+      --recording: #ff4466;
+      --recording-glow: rgba(255, 68, 102, 0.3);
+    }
+
+    html, body {
+      height: 100%;
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    header {
+      padding: 20px 24px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: var(--text);
+    }
+
+    .logo span {
+      color: var(--accent);
+    }
+
+    .char-count {
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.5px;
+    }
+
+    /* 状態バー */
+    .status-bar {
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+
+    .status-dot.active {
+      background: var(--recording);
+      box-shadow: 0 0 8px var(--recording-glow);
+      animation: pulse 1s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .status-text {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .status-text.active {
+      color: var(--recording);
+    }
+
+    /* テキストエリア */
+    .transcript-area {
+      flex: 1;
+      margin: 0 16px;
+      padding: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow-y: auto;
+      position: relative;
+    }
+
+    .transcript-content {
+      font-size: 16px;
+      line-height: 1.8;
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 100px;
+    }
+
+    .interim {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .placeholder {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.8;
+      pointer-events: none;
+    }
+
+    /* コントロールエリア */
+    .controls {
+      padding: 20px 24px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* メインボタン */
+    .btn-record {
+      width: 100%;
+      padding: 18px;
+      border-radius: 14px;
+      border: none;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: var(--accent);
+      color: #fff;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+
+    .btn-record:active {
+      transform: scale(0.97);
+    }
+
+    .btn-record.recording {
+      background: var(--recording);
+      box-shadow: 0 4px 20px var(--recording-glow);
+    }
+
+    .btn-record .icon {
+      font-size: 20px;
+    }
+
+    /* サブボタン */
+    .sub-buttons {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn-sub {
+      flex: 1;
+      padding: 13px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-sub:active {
+      background: var(--border);
+      transform: scale(0.97);
+    }
+
+    .btn-sub:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    /* トースト通知 */
+    .toast {
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--text);
+      color: var(--bg);
+      padding: 10px 20px;
+      border-radius: 100px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      transition: all 0.3s ease;
+      pointer-events: none;
+      white-space: nowrap;
+      z-index: 100;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* エラー */
+    .error-box {
+      margin: 0 16px 16px;
+      padding: 14px 18px;
+      background: rgba(255, 68, 102, 0.1);
+      border: 1px solid rgba(255, 68, 102, 0.3);
+      border-radius: 12px;
+      font-size: 14px;
+      color: #ff7a92;
+      display: none;
+    }
+
+    .error-box.show { display: block; }
+
+    /* 非対応ブラウザ */
+    .unsupported {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 24px;
+      text-align: center;
+      gap: 16px;
+    }
+
+    .unsupported .icon-big { font-size: 48px; }
+    .unsupported h2 { font-size: 18px; font-weight: 700; }
+    .unsupported p { font-size: 14px; color: var(--muted); line-height: 1.7; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .status-dot.active { animation: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">文字<span>起こし</span></div>
+    <div class="char-count" id="charCount">0 文字</div>
+  </header>
+
+  <div id="app">
+    <div class="status-bar">
+      <div class="status-dot" id="statusDot"></div>
+      <span class="status-text" id="statusText">タップして録音開始</span>
+    </div>
+
+    <div class="transcript-area" id="transcriptArea">
+      <div class="transcript-content" id="transcriptContent">
+        <span class="placeholder" id="placeholder">ここに文字起こし結果が表示されます。<br><br>録音ボタンを押して話しかけてください。</span>
+      </div>
+    </div>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <div class="controls">
+      <button class="btn-record" id="btnRecord" onclick="toggleRecording()">
+        <span class="icon">🎙️</span>
+        <span id="btnText">録音開始</span>
+      </button>
+
+      <div class="sub-buttons">
+        <button class="btn-sub" id="btnCopy" onclick="copyText()" disabled>
+          📋 コピー
+        </button>
+        <button class="btn-sub" id="btnClear" onclick="clearText()" disabled>
+          🗑️ 消去
+        </button>
+        <button class="btn-sub" onclick="downloadText()" id="btnDownload" disabled>
+          💾 保存
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let recognition = null;
+    let isRecording = false;
+    let finalText = '';
+    let shouldRestart = false;
+
+    // ブラウザ対応チェック
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      document.getElementById('app').innerHTML = `
+        <div class="unsupported">
+          <div class="icon-big">😢</div>
+          <h2>このブラウザは非対応です</h2>
+          <p>Google Chrome（最新版）をお使いください。<br>iPhoneの場合はSafari でも動作します。</p>
+        </div>
+      `;
+    } else {
+      setupRecognition();
+    }
+
+    function setupRecognition() {
+      recognition = new SpeechRecognition();
+      recognition.lang = 'ja-JP';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        isRecording = true;
+        updateUI(true);
+      };
+
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalText += transcript;
+          } else {
+            interim += transcript;
+          }
+        }
+        renderText(interim);
+      };
+
+      recognition.onerror = (event) => {
+        let msg = '';
+        if (event.error === 'not-allowed') {
+          msg = 'マイクへのアクセスが許可されていません。ブラウザの設定を確認してください。';
+          shouldRestart = false;
+          stopRecording();
+        } else if (event.error === 'no-speech') {
+          msg = '音声が検出されませんでした。もう少し大きな声で話してください。';
+        } else if (event.error === 'network') {
+          msg = 'ネットワークエラーです。インターネット接続を確認してください。';
+        } else {
+          msg = `エラー: ${event.error}`;
+        }
+        showError(msg);
+      };
+
+      recognition.onend = () => {
+        if (shouldRestart && isRecording) {
+          // 途切れた場合に自動再開（Chromeの5秒制限対策）
+          try { recognition.start(); } catch(e) {}
+        } else {
+          isRecording = false;
+          updateUI(false);
+        }
+      };
+    }
+
+    function toggleRecording() {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    }
+
+    function startRecording() {
+      clearError();
+      shouldRestart = true;
+      try {
+        recognition.start();
+      } catch(e) {
+        showError('録音を開始できませんでした。ページを再読み込みしてください。');
+      }
+    }
+
+    function stopRecording() {
+      shouldRestart = false;
+      isRecording = false;
+      try { recognition.stop(); } catch(e) {}
+      updateUI(false);
+    }
+
+    function updateUI(recording) {
+      const btn = document.getElementById('btnRecord');
+      const dot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const btnText = document.getElementById('btnText');
+
+      if (recording) {
+        btn.classList.add('recording');
+        btn.querySelector('.icon').textContent = '⏹️';
+        btnText.textContent = '録音停止';
+        dot.classList.add('active');
+        statusText.textContent = '録音中…';
+        statusText.classList.add('active');
+      } else {
+        btn.classList.remove('recording');
+        btn.querySelector('.icon').textContent = '🎙️';
+        btnText.textContent = '録音開始';
+        dot.classList.remove('active');
+        statusText.textContent = finalText ? '録音停止中' : 'タップして録音開始';
+        statusText.classList.remove('active');
+      }
+    }
+
+    function renderText(interim) {
+      const content = document.getElementById('transcriptContent');
+      const placeholder = document.getElementById('placeholder');
+      const charCount = document.getElementById('charCount');
+      const hasText = finalText || interim;
+
+      if (placeholder) placeholder.style.display = hasText ? 'none' : '';
+
+      content.innerHTML = '';
+      if (finalText) {
+        const finalSpan = document.createElement('span');
+        finalSpan.textContent = finalText;
+        content.appendChild(finalSpan);
+      }
+      if (interim) {
+        const interimSpan = document.createElement('span');
+        interimSpan.className = 'interim';
+        interimSpan.textContent = interim;
+        content.appendChild(interimSpan);
+      }
+
+      // 末尾にスクロール
+      const area = document.getElementById('transcriptArea');
+      area.scrollTop = area.scrollHeight;
+
+      // 文字数更新
+      const total = (finalText + interim).length;
+      charCount.textContent = `${total.toLocaleString()} 文字`;
+
+      // ボタン活性化
+      const hasContent = !!finalText;
+      document.getElementById('btnCopy').disabled = !hasContent;
+      document.getElementById('btnClear').disabled = !hasContent;
+      document.getElementById('btnDownload').disabled = !hasContent;
+    }
+
+    function clearText() {
+      if (!finalText) return;
+      if (!confirm('テキストを消去しますか？')) return;
+      finalText = '';
+      renderText('');
+      document.getElementById('placeholder').style.display = '';
+      document.getElementById('charCount').textContent = '0 文字';
+      document.getElementById('btnCopy').disabled = true;
+      document.getElementById('btnClear').disabled = true;
+      document.getElementById('btnDownload').disabled = true;
+      if (!isRecording) {
+        document.getElementById('statusText').textContent = 'タップして録音開始';
+      }
+    }
+
+    function copyText() {
+      if (!finalText) return;
+      navigator.clipboard.writeText(finalText).then(() => {
+        showToast('コピーしました ✓');
+      }).catch(() => {
+        // フォールバック
+        const ta = document.createElement('textarea');
+        ta.value = finalText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('コピーしました ✓');
+      });
+    }
+
+    function downloadText() {
+      if (!finalText) return;
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+      const blob = new Blob([finalText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `文字起こし_${dateStr}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('保存しました ✓');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2200);
+    }
+
+    function showError(msg) {
+      const box = document.getElementById('errorBox');
+      box.textContent = msg;
+      box.classList.add('show');
+    }
+
+    function clearError() {
+      document.getElementById('errorBox').classList.remove('show');
+    }
+  </script>
+</body>
+</html>
